@@ -88,7 +88,7 @@ RSpec.describe 'Rich Dropdown Functionality', type: :system, js: true do
 
     context 'mobile behavior', js: true do
       before do
-        page.driver.resize_window(375, 667)  # iPhone size
+        page.current_window.resize_to(375, 667)  # iPhone size
       end
 
       it 'handles touch events correctly' do

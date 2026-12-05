@@ -32,12 +32,12 @@ module SystemHelpers
     if ENV['CI'] == 'true'
       # In CI: Use Ferrum's network idle detection
       begin
-        page.driver.browser.network.wait_for_idle(timeout: timeout)
+        page.driver.browser.network.wait_idle(timeout: timeout)
       rescue Ferrum::TimeoutError
         # Log but don't fail - page might be loaded enough to continue
         Rails.logger.debug "[System Test] Network not idle after #{timeout}s, continuing anyway"
       rescue NoMethodError
-        # network.wait_for_idle may not be available in all Ferrum versions
+        # network.wait_idle may not be available in all Ferrum versions
         Rails.logger.debug "[System Test] Network idle wait not available, skipping"
       end
     else

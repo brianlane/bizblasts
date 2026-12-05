@@ -170,32 +170,32 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
 
   describe '#extract_place_id_from_maps - browser automation logic' do
     let(:job) { described_class.new }
-    let(:mock_browser) { instance_double(Capybara::Cuprite::Browser) }
+    let(:mock_browser) { instance_double(Ferrum::Browser) }
     let(:place_id) { 'ChIJN1t_tDeuEmsRUsoyG83frY4' }
     let(:google_maps_url) { 'https://www.google.com/maps/place/Losne+Massage/@33.5371998,-112.2300583' }
 
     before do
-      # Mock Capybara::Cuprite::Browser.new to return our mock browser
-      allow(Capybara::Cuprite::Browser).to receive(:new).and_return(mock_browser)
+      # Mock Ferrum::Browser.new to return our mock browser
+      allow(Ferrum::Browser).to receive(:new).and_return(mock_browser)
       allow(mock_browser).to receive(:quit)
       allow(PlaceIdExtraction::BrowserPathResolver).to receive(:resolve).and_return(nil)
     end
 
     it 'passes resolved browser path to Cuprite when available' do
       allow(PlaceIdExtraction::BrowserPathResolver).to receive(:resolve).and_return('/tmp/chrome')
-      allow(mock_browser).to receive(:visit).with(google_maps_url)
+      allow(mock_browser).to receive(:go_to).with(google_maps_url)
       allow(mock_browser).to receive(:evaluate).and_return(true)
       allow(mock_browser).to receive(:body).and_return(%(<div data-place="#{place_id}"></div>))
 
       job.send(:extract_place_id_from_maps, google_maps_url, job_id)
 
-      expect(Capybara::Cuprite::Browser).to have_received(:new).with(hash_including(browser_path: '/tmp/chrome'))
+      expect(Ferrum::Browser).to have_received(:new).with(hash_including(browser_path: '/tmp/chrome'))
     end
 
     context 'when Place ID is found in page HTML after JavaScript loads' do
       it 'waits for JavaScript to load and extracts Place ID from page source' do
         # Mock browser navigation
-        allow(mock_browser).to receive(:visit).with(google_maps_url)
+        allow(mock_browser).to receive(:go_to).with(google_maps_url)
 
         # Mock active waiting - simulate button appearing after a few polls
         poll_count = 0
@@ -215,7 +215,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
         result = job.send(:extract_place_id_from_maps, google_maps_url, job_id)
 
         expect(result).to eq(place_id)
-        expect(mock_browser).to have_received(:visit).with(google_maps_url)
+        expect(mock_browser).to have_received(:go_to).with(google_maps_url)
         expect(mock_browser).to have_received(:quit)
       end
     end
@@ -223,7 +223,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
     context 'when Place ID is found in review iframe' do
       it 'clicks review button and extracts Place ID from iframe src' do
         # Mock browser navigation
-        allow(mock_browser).to receive(:visit).with(google_maps_url)
+        allow(mock_browser).to receive(:go_to).with(google_maps_url)
 
         # Mock active waiting - button found immediately
         allow(mock_browser).to receive(:evaluate).and_return(true)
@@ -279,7 +279,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
 
     context 'when button is not found within timeout' do
       it 'continues with extraction attempts despite button not appearing' do
-        allow(mock_browser).to receive(:visit).with(google_maps_url)
+        allow(mock_browser).to receive(:go_to).with(google_maps_url)
 
         # Mock active waiting - button never found
         allow(mock_browser).to receive(:evaluate).and_return(false)
@@ -297,7 +297,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
 
     context 'when no Place ID is found anywhere' do
       it 'returns nil after trying all strategies' do
-        allow(mock_browser).to receive(:visit).with(google_maps_url)
+        allow(mock_browser).to receive(:go_to).with(google_maps_url)
         allow(mock_browser).to receive(:evaluate).and_return(false)
         allow(mock_browser).to receive(:execute)
         allow(mock_browser).to receive(:body).and_return('<html><body>No Place ID</body></html>')
@@ -310,7 +310,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
 
     context 'when browser raises an error' do
       it 'ensures browser is quit and allows error to propagate' do
-        allow(mock_browser).to receive(:visit).and_raise(StandardError, 'Browser error')
+        allow(mock_browser).to receive(:go_to).and_raise(StandardError, 'Browser error')
 
         expect {
           job.send(:extract_place_id_from_maps, google_maps_url, job_id)
@@ -324,7 +324,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
 
   describe '#extract_from_review_iframe' do
     let(:job) { described_class.new }
-    let(:mock_browser) { instance_double(Capybara::Cuprite::Browser) }
+    let(:mock_browser) { instance_double(Ferrum::Browser) }
     let(:place_id) { 'ChIJN1t_tDeuEmsRUsoyG83frY4' }
 
     context 'when review button is found and clicked successfully' do
@@ -425,7 +425,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
 
   describe '#extract_from_metadata' do
     let(:job) { described_class.new }
-    let(:mock_browser) { instance_double(Capybara::Cuprite::Browser) }
+    let(:mock_browser) { instance_double(Ferrum::Browser) }
     let(:place_id) { 'ChIJN1t_tDeuEmsRUsoyG83frY4' }
 
     it 'extracts Place ID from meta tag content' do
@@ -507,11 +507,11 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
 
     context 'when browser process and pid are available' do
       it 'captures the PID' do
-        allow(Capybara::Cuprite::Browser).to receive(:new).and_return(mock_browser)
+        allow(Ferrum::Browser).to receive(:new).and_return(mock_browser)
         allow(mock_browser).to receive(:respond_to?).with(:process).and_return(true)
         allow(mock_browser).to receive(:process).and_return(mock_process)
         allow(mock_process).to receive(:respond_to?).with(:pid).and_return(true)
-        allow(mock_browser).to receive(:visit)
+        allow(mock_browser).to receive(:go_to)
         allow(mock_browser).to receive(:evaluate).and_return(false)
         allow(mock_browser).to receive(:body).and_return('<html></html>')
         allow(mock_browser).to receive(:quit)
@@ -526,9 +526,9 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
 
     context 'when browser process is not available' do
       it 'logs warning and continues' do
-        allow(Capybara::Cuprite::Browser).to receive(:new).and_return(mock_browser)
+        allow(Ferrum::Browser).to receive(:new).and_return(mock_browser)
         allow(mock_browser).to receive(:respond_to?).with(:process).and_return(false)
-        allow(mock_browser).to receive(:visit)
+        allow(mock_browser).to receive(:go_to)
         allow(mock_browser).to receive(:evaluate).and_return(false)
         allow(mock_browser).to receive(:body).and_return('<html></html>')
         allow(mock_browser).to receive(:quit)
