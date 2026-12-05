@@ -185,7 +185,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
       allow(PlaceIdExtraction::BrowserPathResolver).to receive(:resolve).and_return('/tmp/chrome')
       allow(mock_browser).to receive(:go_to).with(google_maps_url)
       allow(mock_browser).to receive(:evaluate).and_return(true)
-      allow(mock_browser).to receive(:body).and_return(%(<div data-place="#{place_id}"></div>))
+      allow(mock_browser).to receive(:page).and_return(double(body: %(<div data-place="#{place_id}"></div>)))
 
       job.send(:extract_place_id_from_maps, google_maps_url, job_id)
 
@@ -207,9 +207,9 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
           end
         end
 
-        # Mock browser.body to return HTML with Place ID
-        allow(mock_browser).to receive(:body).and_return(
-          %(<html><body><div data-place="#{place_id}">Losne Massage</div></body></html>)
+        # Mock browser.page.body to return HTML with Place ID
+        allow(mock_browser).to receive(:page).and_return(
+          double(body: %(<html><body><div data-place="#{place_id}">Losne Massage</div></body></html>))
         )
 
         result = job.send(:extract_place_id_from_maps, google_maps_url, job_id)
@@ -229,7 +229,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
         allow(mock_browser).to receive(:evaluate).and_return(true)
 
         # Mock page source has no Place ID initially
-        allow(mock_browser).to receive(:body).and_return('<html><body>No Place ID here</body></html>')
+        allow(mock_browser).to receive(:page).and_return(double(body: '<html><body>No Place ID here</body></html>'))
 
         # Mock clicking review button and iframe detection
         click_count = 0
@@ -285,8 +285,8 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
         allow(mock_browser).to receive(:evaluate).and_return(false)
 
         # Mock page source with Place ID (fallback to HTML search)
-        allow(mock_browser).to receive(:body).and_return(
-          %(<html><body><div data-id="#{place_id}">Test</div></body></html>)
+        allow(mock_browser).to receive(:page).and_return(
+          double(body: %(<html><body><div data-id="#{place_id}">Test</div></body></html>))
         )
 
         result = job.send(:extract_place_id_from_maps, google_maps_url, job_id)
@@ -300,7 +300,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
         allow(mock_browser).to receive(:go_to).with(google_maps_url)
         allow(mock_browser).to receive(:evaluate).and_return(false)
         allow(mock_browser).to receive(:execute)
-        allow(mock_browser).to receive(:body).and_return('<html><body>No Place ID</body></html>')
+        allow(mock_browser).to receive(:page).and_return(double(body: '<html><body>No Place ID</body></html>'))
 
         result = job.send(:extract_place_id_from_maps, google_maps_url, job_id)
 
@@ -513,7 +513,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
         allow(mock_process).to receive(:respond_to?).with(:pid).and_return(true)
         allow(mock_browser).to receive(:go_to)
         allow(mock_browser).to receive(:evaluate).and_return(false)
-        allow(mock_browser).to receive(:body).and_return('<html></html>')
+        allow(mock_browser).to receive(:page).and_return(double(body: '<html></html>'))
         allow(mock_browser).to receive(:quit)
 
         # Allow all logger calls but verify the PID is logged
@@ -530,7 +530,7 @@ RSpec.describe PlaceIdExtractionJob, type: :job do
         allow(mock_browser).to receive(:respond_to?).with(:process).and_return(false)
         allow(mock_browser).to receive(:go_to)
         allow(mock_browser).to receive(:evaluate).and_return(false)
-        allow(mock_browser).to receive(:body).and_return('<html></html>')
+        allow(mock_browser).to receive(:page).and_return(double(body: '<html></html>'))
         allow(mock_browser).to receive(:quit)
 
         # Allow all logger calls but verify the warning is logged

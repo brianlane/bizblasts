@@ -156,7 +156,7 @@ class PlaceIdExtractionJob < ApplicationJob
       # Try multiple strategies to find the Place ID
 
       # Strategy 1: Look for Place ID in page source (after JavaScript renders)
-      page_source = browser.body
+      page_source = browser.page.body
       place_id = extract_place_id_from_html(page_source)
       return place_id if place_id
 
