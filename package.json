@@ -29,15 +29,21 @@
     "braces": "file:vendor/npm/braces",
     "cross-spawn": "7.1.1",
     "dompurify": "3.5.0",
+    "glob": "14.0.6",
     "minimatch@>=7": "11.0.10",
-    "source-map-js": "1.2.2"
+    "rimraf": "6.1.4",
+    "source-map-js": "1.2.2",
+    "test-exclude": "7.0.1"
   },
   "resolutions": {
     "braces": "file:vendor/npm/braces",
     "cross-spawn": "7.1.1",
     "dompurify": "3.5.0",
+    "glob": "14.0.6",
     "glob/minimatch": "11.0.10",
-    "source-map-js": "1.2.2"
+    "rimraf": "6.1.4",
+    "source-map-js": "1.2.2",
+    "test-exclude": "7.0.1"
   },
   "dependencies": {
     "@hotwired/stimulus": "^3.2.2",
