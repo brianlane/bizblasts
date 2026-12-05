@@ -223,8 +223,9 @@ RSpec.configure do |config|
         exceptions_to_retry: [
           Ferrum::ProcessTimeoutError,
           Ferrum::TimeoutError,
-          Ferrum::PendingConnectionsError,
+          Ferrum::StatusError,
           Ferrum::BrowserError,
+          Capybara::Cuprite::PendingConnectionsError,
           Net::ReadTimeout
         ],
         retry_callback: -> {

@@ -148,12 +148,12 @@ RSpec.describe 'Enhanced Hotwire Setup', type: :system do
 
     it 'works on different screen sizes' do
       # Test mobile viewport
-      page.driver.resize_window(375, 667)
+      page.current_window.resize_to(375, 667)
       sleep 1
       expect(page).to have_css('body')
       
       # Test desktop viewport
-      page.driver.resize_window(1200, 800)
+      page.current_window.resize_to(1200, 800)
       sleep 1
       expect(page).to have_css('body')
     end

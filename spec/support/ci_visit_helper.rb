@@ -62,7 +62,7 @@ module CIVisitHelper
   def visit(path)
     begin
       super(path)
-    rescue Ferrum::PendingConnectionsError, Ferrum::TimeoutError, Ferrum::ProcessTimeoutError => e
+    rescue Ferrum::TimeoutError, Ferrum::ProcessTimeoutError, Ferrum::StatusError, Capybara::Cuprite::PendingConnectionsError => e
       log_ferrum_timeout_diagnostics(e) if e.is_a?(Ferrum::ProcessTimeoutError)
 
       if e.is_a?(Ferrum::ProcessTimeoutError) && !Thread.current[:visit_retrying]

@@ -51,10 +51,13 @@ RSpec.describe "Business Registration", type: :system do
     fill_in "registration_subdomain_field", with: subdomain
 
     if custom_domain.present?
-      # Fill the hostname field robustly (some drivers are picky about label matching).
-      hostname_input = find('input[name="user[business_attributes][hostname]"]', visible: :all)
-      hostname_input.set(custom_domain)
-      page.execute_script("arguments[0].dispatchEvent(new Event('input', { bubbles: true }))", hostname_input)
+      # Cuprite 0.21+ fills inputs with real keypresses, so a hidden hostname
+      # field raises Ferrum::BrowserError (element is not focusable). Set it in JS.
+      page.execute_script(<<~JS)
+        const el = document.querySelector('input[name="user[business_attributes][hostname]"]');
+        el.value = #{custom_domain.to_json};
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      JS
 
       # Ensure host type reflects a custom domain even if JS events are flaky in CI.
       page.execute_script("document.getElementById('host_type_input').value = 'custom_domain'")

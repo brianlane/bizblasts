@@ -113,14 +113,14 @@ class PlaceIdExtractionJob < ApplicationJob
 
     Rails.logger.info "[PlaceIdExtractionJob] No hex CID found in URL, falling back to browser extraction"
 
-    require 'capybara/cuprite'
+    require 'ferrum'
 
     browser = nil
     browser_pid = nil
 
     begin
-      # SECURITY: Configure Cuprite with resource limits
-      browser = Capybara::Cuprite::Browser.new(**build_browser_options)
+      # SECURITY: Configure Ferrum (Cuprite 0.22 dropped Capybara::Cuprite::Browser)
+      browser = Ferrum::Browser.new(**build_browser_options)
 
       # SECURITY: Track browser process ID for force kill if needed
       if browser.respond_to?(:process) && browser.process.respond_to?(:pid)
@@ -131,7 +131,7 @@ class PlaceIdExtractionJob < ApplicationJob
       end
 
       # Navigate to Google Maps URL
-      browser.visit(url)
+      browser.go_to(url)
       store_status(job_id, status: 'processing', message: 'Page loaded, waiting for content to render...')
 
       # Wait for page to load (Google Maps is heavily JavaScript-based)
@@ -156,7 +156,7 @@ class PlaceIdExtractionJob < ApplicationJob
       # Try multiple strategies to find the Place ID
 
       # Strategy 1: Look for Place ID in page source (after JavaScript renders)
-      page_source = browser.body
+      page_source = browser.page.body
       place_id = extract_place_id_from_html(page_source)
       return place_id if place_id
 
