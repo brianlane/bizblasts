@@ -299,7 +299,7 @@ GEM
     jquery-ui-rails (8.0.1)
       railties (>= 3.2.16)
     json (2.8.2)
-    jwt (3.3.1)
+    jwt (3.4.0)
       base64
     kaminari (1.3.3)
       activesupport (>= 4.1.0)
@@ -664,7 +664,7 @@ GEM
     tsort (0.2.0)
     ttfunk (1.8.0)
       bigdecimal (~> 3.1)
-    twilio-ruby (7.13.1)
+    twilio-ruby (7.14.0)
       faraday (>= 2.0, < 3.0)
       jwt (>= 1.5, < 4.0)
       nokogiri (>= 1.6, < 2.0)
@@ -783,7 +783,7 @@ DEPENDENCIES
   thruster
   timecop
   tod
-  twilio-ruby (~> 7.13)
+  twilio-ruby (~> 7.14)
   tzinfo-data
   web-console
   webdrivers
