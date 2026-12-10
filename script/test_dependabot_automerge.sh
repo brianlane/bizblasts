@@ -457,6 +457,7 @@ assert_contains "$(cat "$LABEL_LOG")" "--add-label dependabot-automerge" "happy 
 assert_contains "$(cat "$MERGE_LOG")" "pr merge 796" "happy path merges"
 assert_contains "$(cat "$MERGE_LOG")" "--squash" "happy path squashes"
 assert_contains "$(cat "$MERGE_LOG")" "--delete-branch" "happy path deletes branch"
+assert_contains "$(cat "$MERGE_LOG")" "--match-head-commit abc111" "happy path is bound to the checked SHA"
 assert_contains "$(cat "$MOCK_LOG")" "--head dependabot/bundler/pg-1.7.1" "workflow_run selects the head branch"
 
 # PR author dependabot[bot] is accepted as well as app/dependabot.
@@ -624,6 +625,16 @@ assert_rc "$RC" 0 "merge-command conflict exit"
 assert_contains "$OUT" "not mergeable" "merge-command conflict message"
 assert_contains "$OUT" "errors=0" "merge-command conflict is not an error"
 
+# A push after the SHA re-read is rejected by --match-head-commit and is not an error.
+setup_case
+export MOCK_MERGE_FAIL=1
+export MOCK_MERGE_STDERR="GraphQL: Head SHA has changed (expected head oid does not match)"
+run_main
+assert_rc "$RC" 0 "moved head during merge exit"
+assert_contains "$OUT" "head changed before merge" "moved head during merge message"
+assert_contains "$OUT" "errors=0" "moved head during merge is not an error"
+assert_contains "$(cat "$MERGE_LOG")" "--match-head-commit abc111" "moved head merge was bound to the checked SHA"
+
 # A non-conflict merge failure fails the run.
 setup_case
 export MOCK_MERGE_FAIL=1
@@ -661,6 +672,7 @@ run_main
 assert_rc "$RC" 0 "sweep exit"
 assert_contains "$OUT" "merged=1 skipped=1 errors=0" "sweep merges only the semver PR"
 assert_contains "$(cat "$MERGE_LOG")" "pr merge 10" "sweep merges the patch PR"
+assert_contains "$(cat "$MERGE_LOG")" "--match-head-commit sha10" "sweep is bound to the checked SHA"
 assert_not_contains "$(cat "$MERGE_LOG")" "pr merge 11" "sweep does not merge the non-semver PR"
 assert_not_contains "$OUT" "PR #12" "sweep ignores non-dependabot branches"
 

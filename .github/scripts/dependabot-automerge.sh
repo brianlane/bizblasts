@@ -22,7 +22,8 @@
 # Merge gates (unchanged in substance from the previous merge workflow):
 #   - open, not a draft, author dependabot[bot] or app/dependabot
 #   - head branch starts with dependabot/
-#   - on workflow_run, the head SHA is still the SHA CI finished
+#   - on workflow_run, the head SHA is still the SHA CI finished, and the
+#     merge is refused unless the head is still that SHA (--match-head-commit)
 #   - every relevant check run on that SHA concluded success or neutral
 #     (deploy, the removed labeler job, and that workflow's name are ignored;
 #      a missing check list refuses the merge)
@@ -382,8 +383,10 @@ evaluate_pr() {
     return "$gate_rc"
   fi
 
-  # Re-read immediately before merge so a push during evaluation cannot
-  # land an unchecked commit. CONFLICTING is a skip: bundler updates share
+  # Re-read before merge so a push during evaluation is skipped without
+  # calling the merge API. The merge itself is still bound to $sha:
+  # --match-head-commit makes GitHub reject the mutation if the head moved
+  # after this read. CONFLICTING is a skip: bundler updates share
   # Gemfile.lock, and a sweep should continue with the PRs that still apply.
   fresh=$(gh pr view "$number" --repo "$REPO" \
     --json headRefOid,mergeable,isDraft,state \
@@ -412,11 +415,16 @@ evaluate_pr() {
     return 0
   fi
 
-  echo "All checks green and no unresolved reviews. Squash-merging PR #$number."
-  if ! merge_out=$(gh pr merge "$number" --repo "$REPO" --squash --delete-branch 2>&1); then
+  echo "All checks green and no unresolved reviews. Squash-merging PR #$number at $sha."
+  if ! merge_out=$(gh pr merge "$number" --repo "$REPO" --squash --delete-branch --match-head-commit "$sha" 2>&1); then
     echo "$merge_out"
     if grep -Eqi 'not mergeable|merge conflict|cannot be cleanly created|conflict' <<<"$merge_out"; then
       skip "PR #$number is not mergeable; leaving it open for Dependabot to rebase."
+      return 0
+    fi
+    # expectedHeadOid mismatch: a commit landed after the gates passed.
+    if grep -Eqi 'does not match|head sha has changed|head branch was modified|expected head' <<<"$merge_out"; then
+      skip "PR #$number head changed before merge; leaving the new commit for a later run."
       return 0
     fi
     echo "Failed to merge PR #$number." >&2
