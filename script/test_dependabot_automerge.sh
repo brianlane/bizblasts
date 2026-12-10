@@ -194,6 +194,15 @@ if ! grep -q "workflow_dispatch" "$ROOT/.github/workflows/dependabot-automerge.y
   fail "workflow_dispatch trigger missing"
 fi
 passed=$((passed + 1))
+workflow="$ROOT/.github/workflows/dependabot-automerge.yml"
+if ! grep -q "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" "$workflow"; then
+  fail "workflow_dispatch is not limited to the default branch"
+fi
+passed=$((passed + 1))
+if ! grep -q 'ref: ${{ github.event.repository.default_branch }}' "$workflow"; then
+  fail "checkout is not pinned to the default branch"
+fi
+passed=$((passed + 1))
 
 # --- gh fixture runner ---
 

@@ -8,8 +8,11 @@ name: Dependabot auto-merge
 # event policy allows it (startup_failure, zero jobs, since 2026-12-02), and
 # allowing that event would weaken the repository's Actions security policy.
 # Dependabot's pull_request token is also read-only, so labeling cannot happen
-# from a pull_request workflow. workflow_run and workflow_dispatch both run
-# this file from the default branch, where the token below can label and merge.
+# from a pull_request workflow. workflow_run always uses the workflow file on
+# the default branch. workflow_dispatch uses whichever ref was selected in the
+# Actions UI, so this job refuses every ref except the default branch and
+# checks that branch out explicitly. A branch that only changes the script
+# cannot run that script with this token.
 #
 # CI (and Cursor Pointer Lint, when it runs) still uses pull_request. This
 # workflow starts only after one of those finishes, so it never polls. A check
@@ -67,22 +70,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # workflow_run also fires when CI completes on main and on human PRs.
-    # Only Dependabot heads reach the script from that event. Dispatch is the
-    # manual sweep and always runs; the script applies the author and branch gates.
+    # Only Dependabot heads reach the script from that event. A manual run is
+    # accepted only from the default branch: GITHUB_REF for workflow_dispatch
+    # is the ref selected in the UI, and the workflow file from that ref is
+    # what executes.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'workflow_dispatch' &&
+        github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      ) ||
       (
         github.event_name == 'workflow_run' &&
         github.event.workflow_run.event == 'pull_request' &&
         startsWith(github.event.workflow_run.head_branch, 'dependabot/')
       )
     steps:
-      - name: Check out the workflow branch
+      - name: Check out the default branch
         uses: actions/checkout@v7
         with:
-          # workflow_run checks out the default branch (github.sha). Dispatch
-          # checks out the branch selected in the Actions UI, which must be
-          # main after this workflow has been merged. Never the PR head.
+          # Always the default branch, never the ref selected for a manual
+          # run and never the Dependabot pull request head.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Evaluate checks and merge eligible Dependabot PRs
