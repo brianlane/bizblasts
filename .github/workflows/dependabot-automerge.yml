@@ -1,152 +1,111 @@
 name: Dependabot auto-merge
 
-# Merges an eligible Dependabot PR only when EVERY check run for the head commit
-# concluded "success" or "neutral". Any failed / cancelled / timed_out / skipped
-# / action_required / stale check blocks the merge. ("neutral" is allowed because
-# healthy security tooling like CodeQL's default setup reports it routinely.)
+# Squash-merges an eligible Dependabot pull request once every check run on
+# its head commit has concluded success or neutral.
 #
-# Runs after CI finishes (workflow_run) so we never sit on an idle runner
-# polling. If a check is still in progress when this fires, it exits quietly and
-# is re-triggered when the next workflow completes.
+# There is deliberately no pull_request or pull_request_target trigger.
+# pull_request_target is rejected on public repositories unless an Actions
+# event policy allows it (startup_failure, zero jobs, since 2026-12-02), and
+# allowing that event would weaken the repository's Actions security policy.
+# Dependabot's pull_request token is also read-only, so labeling cannot happen
+# from a pull_request workflow. workflow_run always uses the workflow file on
+# the default branch. workflow_dispatch uses whichever ref was selected in the
+# Actions UI, so this job refuses every ref except the default branch and
+# checks that branch out explicitly. A branch that only changes the script
+# cannot run that script with this token.
+#
+# CI (and Cursor Pointer Lint, when it runs) still uses pull_request. This
+# workflow starts only after one of those finishes, so it never polls. A check
+# that is still in progress exits quietly and is evaluated again when the next
+# watched workflow completes. Dispatching the workflow on main sweeps every
+# open Dependabot PR, or one PR when pr_number is set, without re-running CI.
 
 on:
   workflow_run:
     workflows: ["CI", "Cursor Pointer Lint"]
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: >-
+          Dependabot pull request number to evaluate. Leave empty to sweep
+          every open Dependabot pull request.
+        required: false
+        type: string
+        default: ""
+      dry_run:
+        description: >-
+          Print eligibility and merge decisions without labeling or merging.
+          Leave unchecked to squash-merge every PR that passes the gates.
+        required: false
+        type: boolean
+        default: false
 
 permissions:
+  # Squash-merge and delete the head branch. The push to main is delivered to
+  # the external deploy webhook (deploy.bizblasts.com -> script/deploy.sh).
+  # GITHUB_TOKEN pushes do not start new Actions runs; they do not suppress
+  # repository webhooks. Deploy is not an Actions job, so no PAT is required.
   contents: write
+  # Read the pull request and add or remove the marker label.
   pull-requests: write
+  # Create the dependabot-automerge label when it is missing.
+  issues: write
+  checks: read
+  statuses: read
+
+concurrency:
+  # One evaluation at a time per Dependabot branch. A manual sweep has its own
+  # group. Do not cancel an in-flight merge.
+  group: >-
+    dependabot-automerge-${{
+      (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch)
+      || (github.event_name == 'workflow_dispatch' && (github.event.inputs.pr_number || 'sweep'))
+      || 'other'
+    }}
+  cancel-in-progress: false
 
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # workflow_run also fires when CI completes on main and on human PRs.
+    # Only Dependabot heads reach the script from that event. A manual run is
+    # accepted only from the default branch: GITHUB_REF for workflow_dispatch
+    # is the ref selected in the UI, and the workflow file from that ref is
+    # what executes.
     if: >-
-      github.event.workflow_run.event == 'pull_request' &&
-      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+      (
+        github.event_name == 'workflow_dispatch' &&
+        github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      ) ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+      )
     steps:
-      - name: Evaluate checks and merge if all green
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          # Always the default branch, never the ref selected for a manual
+          # run and never the Dependabot pull request head.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Evaluate checks and merge eligible Dependabot PRs
         env:
-          # The built-in token is enough: it can merge, and the resulting push
-          # to main is delivered to the external deploy webhook
-          # (deploy.bizblasts.com -> script/deploy.sh). The "GITHUB_TOKEN pushes
-          # don't trigger new runs" rule only suppresses GitHub Actions workflow
-          # runs, not repository push webhooks to external services. No PAT/App
-          # token is required because deploy is not a GitHub Actions job.
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           REPO: ${{ github.repository }}
+          # Boolean inputs arrive as the strings "true" and "false".
+          DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && 'true' || 'false' }}
+          PR_NUMBER: ${{ github.event.inputs.pr_number }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           REQUIRED_LABEL: dependabot-automerge
-          # Checks to ignore in the strict evaluation:
-          #   deploy           -> intentionally skipped on PRs (runs only on main push)
-          #   label-dependabot -> this repo's own automerge labeler job
-          EXCLUDE_CHECKS: '["deploy","label-dependabot"]'
-        run: |
-          set -euo pipefail
-
-          PR_NUMBER=$(gh pr list --repo "$REPO" --head "$HEAD_BRANCH" \
-            --state open --json number --jq '.[0].number // empty')
-          if [ -z "$PR_NUMBER" ]; then
-            echo "No open PR for branch $HEAD_BRANCH; nothing to do."
-            exit 0
-          fi
-
-          PR_JSON=$(gh pr view "$PR_NUMBER" --repo "$REPO" \
-            --json headRefOid,state,author,labels,isDraft)
-          CUR_SHA=$(echo "$PR_JSON"   | jq -r '.headRefOid')
-          STATE=$(echo "$PR_JSON"     | jq -r '.state')
-          AUTHOR=$(echo "$PR_JSON"    | jq -r '.author.login')
-          IS_DRAFT=$(echo "$PR_JSON"  | jq -r '.isDraft')
-          HAS_LABEL=$(echo "$PR_JSON" | jq -r --arg l "$REQUIRED_LABEL" \
-            'any(.labels[]?; .name == $l)')
-
-          [ "$STATE" = "OPEN" ]       || { echo "PR #$PR_NUMBER is $STATE; skipping."; exit 0; }
-          [ "$IS_DRAFT" = "false" ]   || { echo "PR #$PR_NUMBER is a draft; skipping."; exit 0; }
-          # gh reports the Dependabot bot author as "app/dependabot"; the raw API
-          # / event payload uses "dependabot[bot]". Accept both.
-          case "$AUTHOR" in
-            "dependabot[bot]"|"app/dependabot") ;;
-            *) echo "PR #$PR_NUMBER author is $AUTHOR; skipping."; exit 0 ;;
-          esac
-          [ "$HAS_LABEL" = "true" ]   || { echo "PR #$PR_NUMBER lacks '$REQUIRED_LABEL' label (not yet labeled, or a non-version update); skipping."; exit 0; }
-
-          # Guard against a stale run: only act on checks for the current head.
-          if [ "$CUR_SHA" != "$HEAD_SHA" ]; then
-            echo "Stale run: PR head moved ($HEAD_SHA -> $CUR_SHA); skipping."
-            exit 0
-          fi
-
-          echo "Evaluating check runs for $HEAD_SHA ..."
-          CHECKS=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/check-runs" \
-            --jq '.check_runs[] | {name, status, conclusion}')
-
-          FILTERED=$(echo "$CHECKS" | jq -c --argjson ex "$EXCLUDE_CHECKS" \
-            'select((.name) as $n | ($ex | index($n)) | not)')
-
-          if [ -z "$FILTERED" ]; then
-            echo "No relevant check runs found; refusing to merge."
-            exit 0
-          fi
-
-          echo "Relevant checks:"
-          echo "$FILTERED" | jq -r '"  - \(.name): \(.status)/\(.conclusion // "n/a")"'
-
-          INCOMPLETE=$(echo "$FILTERED" | jq -rc 'select(.status != "completed")')
-          if [ -n "$INCOMPLETE" ]; then
-            echo "Some checks are still running; will re-evaluate when they finish."
-            exit 0
-          fi
-
-          # Gate: every remaining check must have concluded success OR neutral.
-          # "neutral" is what healthy security tooling reports when there's
-          # nothing actionable (e.g. CodeQL default setup posts a neutral parent
-          # check on every run) -- treating it as a failure would block every PR.
-          # Everything else (failure, cancelled, timed_out, skipped,
-          # action_required, stale, startup_failure, or still-null) still blocks.
-          BLOCKING=$(echo "$FILTERED" | jq -rc 'select(.conclusion != "success" and .conclusion != "neutral")')
-          if [ -n "$BLOCKING" ]; then
-            echo "Gate failed -- the following checks are not passing (success/neutral):"
-            echo "$BLOCKING" | jq -r '"  - \(.name): \(.conclusion // "n/a")"'
-            exit 0
-          fi
-
-          # Also honor any legacy commit statuses (non-check-run integrations).
-          STATUS=$(gh api "repos/$REPO/commits/$HEAD_SHA/status" \
-            --jq '{state: .state, total: .total_count}')
-          STATUS_TOTAL=$(echo "$STATUS" | jq -r '.total')
-          STATUS_STATE=$(echo "$STATUS" | jq -r '.state')
-          if [ "$STATUS_TOTAL" -gt 0 ] && [ "$STATUS_STATE" != "success" ]; then
-            echo "Commit statuses not all green (state=$STATUS_STATE); skipping."
-            exit 0
-          fi
-
-          # Block on unresolved review threads (Bugbot or human comments).
-          # Check runs alone don't catch review feedback, and main has no branch
-          # protection here, so this is the only thing stopping an auto-merge
-          # over open Bugbot findings.
-          OWNER="${REPO%/*}"
-          NAME="${REPO#*/}"
-          UNRESOLVED=$(gh api graphql --paginate \
-            -F owner="$OWNER" -F name="$NAME" -F pr="$PR_NUMBER" \
-            -f query='
-              query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
-                repository(owner: $owner, name: $name) {
-                  pullRequest(number: $pr) {
-                    reviewThreads(first: 100, after: $endCursor) {
-                      nodes { isResolved }
-                      pageInfo { hasNextPage endCursor }
-                    }
-                  }
-                }
-              }' \
-            --jq '.data.repository.pullRequest.reviewThreads.nodes[]
-                  | select(.isResolved == false) | .isResolved' \
-            | wc -l | tr -d ' ')
-          if [ "$UNRESOLVED" -gt 0 ]; then
-            echo "PR #$PR_NUMBER has $UNRESOLVED unresolved review thread(s) (e.g. Bugbot); skipping."
-            exit 0
-          fi
-
-          echo "All checks green and no unresolved reviews. Squash-merging PR #$PR_NUMBER."
-          gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch
+          # deploy is intentionally not a pull-request job. The other two names
+          # are the removed pull_request_target labeler (job and workflow name),
+          # so an old startup_failure check cannot block a sweep.
+          EXCLUDE_CHECKS: '["deploy","label-dependabot","Dependabot automerge label"]'
+        run: bash .github/scripts/dependabot-automerge.sh
