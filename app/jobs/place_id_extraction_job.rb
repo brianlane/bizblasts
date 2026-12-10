@@ -155,8 +155,9 @@ class PlaceIdExtractionJob < ApplicationJob
 
       # Try multiple strategies to find the Place ID
 
-      # Strategy 1: Look for Place ID in page source (after JavaScript renders)
-      page_source = browser.page.body
+      # Strategy 1: Look for Place ID in page source (after JavaScript renders).
+      # Ferrum::Page#body was removed in 0.22; the document is #html.
+      page_source = browser.page.html
       place_id = extract_place_id_from_html(page_source)
       return place_id if place_id
 
