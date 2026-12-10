@@ -131,10 +131,13 @@ module CIVisitHelper
             # This is likely a successful POST that redirected - accept it
             sleep 0.3
           else
-            # Navigation failed - attempt a single forced navigation without waiting for network idle
+            # Navigation failed - attempt a single forced navigation without waiting for network idle.
+            # page.driver.browser is a Ferrum::Browser. Ferrum 0.22 removed #goto;
+            # #go_to navigates and does not raise Cuprite's PendingConnectionsError
+            # (Driver#visit uses current_page.go_to! and does).
             warn "#{log_prefix} Navigation mismatch detected, attempting forced navigation to #{expected_url}"
             begin
-              page.driver.browser.goto(expected_url)
+              page.driver.browser.go_to(expected_url)
               if page.has_css?('body', wait: 5)
                 warn "#{log_prefix} Forced navigation succeeded for #{expected_url}"
                 sleep 0.3
