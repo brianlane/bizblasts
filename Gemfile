@@ -149,7 +149,7 @@ gem 'zip-codes' # Offline US ZIP code database for fallback geocoding
 
 # Calendar integrations
 gem 'google-apis-calendar_v3', '~> 0.59'
-gem 'googleauth', '~> 1.17'
+gem 'googleauth', '~> 1.18'
 # Required at runtime by representable (via google-apis-calendar_v3); googleauth 1.17 dropped it
 gem 'multi_json'
 gem 'microsoft_graph', '~> 0.22'
