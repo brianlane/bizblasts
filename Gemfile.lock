@@ -156,7 +156,7 @@ GEM
     crass (1.0.10)
     cssbundling-rails (1.4.3)
       railties (>= 6.0.0)
-    csv (3.3.7)
+    csv (3.4.0)
     cuprite (1.0)
       capybara (~> 3.0)
       ferrum (~> 1.0)
@@ -533,7 +533,7 @@ GEM
       declarative (< 0.1.0)
       trailblazer-option (>= 0.1.1, < 0.2.0)
       uber (< 0.2.0)
-    resend (1.24.0)
+    resend (1.24.1)
       base64
       httparty (>= 0.22.0)
     responders (3.2.0)
