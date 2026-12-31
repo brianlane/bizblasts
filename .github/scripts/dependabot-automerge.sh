@@ -56,8 +56,10 @@ author_is_dependabot() {
 # nothing when the commit is not an eligible semver update. fetch-metadata's
 # maxSemver keeps the highest of major, minor, and patch present in the
 # updated-dependencies block and ignores every other update-type. When a
-# dependency omits update-type, only the first dependency falls back to
-# comparing the "Bumps" / "Update requirement" versions.
+# dependency omits update-type, grouped commits supply versions on matching
+# "Updates `name` from A to B" lines (parseMetadataLinks). The first
+# dependency still falls back to the single-package "Bumps" / "Update
+# requirement" versions when that line is absent.
 dependabot_update_type() {
   local message
   message=$(cat)
@@ -84,6 +86,29 @@ def calculate_update_type(last, nxt):
     if len(last_parts) < 2 or len(next_parts) < 2 or last_parts[1] != next_parts[1]:
         return "version-update:semver-minor"
     return "version-update:semver-patch"
+
+def yaml_scalar(text, key):
+    match = re.search(rf"(?m)^{re.escape(key)}:\s*(.*)$", text)
+    if not match:
+        return ""
+    value = match.group(1).strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1]
+    return value
+
+def parse_metadata_links(commit_message):
+    # fetch-metadata parseMetadataLinks: grouped commits list each package as
+    # "Updates `name` from A to B". The "from A" clause is optional.
+    updates = {}
+    updates_expr = re.compile(
+        r"^Updates `(?P<dependencyName>\S+)` (?:from (?P<frm>\S+) )?to (?P<to>\S+)$",
+        re.M,
+    )
+    for match in updates_expr.finditer(commit_message):
+        name = match.group("dependencyName")
+        entry = (match.group("frm") or "", match.group("to"))
+        updates.setdefault(name, []).append(entry)
+    return updates
 
 msg = os.environ.get("UPDATE_MSG", "").replace("\r\n", "\n")
 bump = re.search(r"^Bumps .* from (?P<frm>v?\d[^ ]*) to (?P<to>v?\d[^ ]*)\.$", msg, re.M)
@@ -124,13 +149,30 @@ if not items:
 
 prev = bump.group("frm") if bump else (update.group("frm") if update else "")
 nxt = bump.group("to") if bump else (update.group("to") if update else "")
+updated_versions = parse_metadata_links(msg)
+name_counters = {}
 
 found = []
 for index, item_lines in enumerate(items):
     text = "\n".join(item_lines)
+    name = yaml_scalar(text, "dependency-name")
+    name_index = name_counters.get(name, 0)
+    name_counters[name] = name_index + 1
     type_match = re.search(r"(?m)^update-type:\s*['\"]?([^'\"\s#]+)", text)
     if type_match:
         found.append(type_match.group(1))
+        continue
+
+    version_list = updated_versions.get(name) or []
+    updated_version = version_list[name_index] if name_index < len(version_list) else None
+    dependency_version = yaml_scalar(text, "dependency-version")
+
+    if updated_version:
+        # Mirror fetch-metadata: previous version comes from the Updates line;
+        # next version prefers dependency-version, then the Updates "to".
+        last_version = updated_version[0] or (prev if index == 0 else "")
+        next_version = dependency_version or updated_version[1] or (nxt if index == 0 else "")
+        found.append(calculate_update_type(last_version, next_version))
     elif index == 0:
         found.append(calculate_update_type(prev, nxt))
     else:
