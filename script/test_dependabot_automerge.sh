@@ -166,6 +166,117 @@ EOF
 got=$(printf '%s' "$REQ" | dependabot_update_type)
 assert_eq "$got" "version-update:semver-minor" "requirement bump without update-type"
 
+# Exact first-commit message from grouped security update PR #836. Dependabot
+# omitted update-type; fetch-metadata classifies it from the Updates line.
+WS_GROUP=$(cat << 'EOF'
+build(deps-dev): bump ws
+
+Bumps the npm_and_yarn group with 1 update in the / directory: [ws](https://github.com/websockets/ws).
+
+
+Updates `ws` from 8.21.0 to 8.23.4
+- [Release notes](https://github.com/websockets/ws/releases)
+- [Commits](https://github.com/websockets/ws/compare/8.21.0...8.23.4)
+
+---
+updated-dependencies:
+- dependency-name: ws
+  dependency-version: 8.23.4
+  dependency-type: indirect
+  dependency-group: npm_and_yarn
+...
+
+Signed-off-by: dependabot[bot] <support@github.com>
+EOF
+)
+got=$(printf '%s' "$WS_GROUP" | dependabot_update_type)
+assert_eq "$got" "version-update:semver-minor" "grouped #836 ws bump is a minor update"
+
+GROUPED_MIXED=$(cat << 'EOF'
+build(deps): bump the npm_and_yarn group
+
+Bumps the npm_and_yarn group with 2 updates in the / directory: [left-pad](https://example.com/left-pad) and [ws](https://github.com/websockets/ws).
+
+
+Updates `left-pad` from 1.3.0 to 1.3.1
+- [Release notes](https://example.com/left-pad/releases)
+
+Updates `ws` from 7.5.9 to 8.23.4
+- [Release notes](https://github.com/websockets/ws/releases)
+
+---
+updated-dependencies:
+- dependency-name: left-pad
+  dependency-version: 1.3.1
+  dependency-type: indirect
+  dependency-group: npm_and_yarn
+- dependency-name: ws
+  dependency-version: 8.23.4
+  dependency-type: indirect
+  dependency-group: npm_and_yarn
+...
+EOF
+)
+got=$(printf '%s' "$GROUPED_MIXED" | dependabot_update_type)
+assert_eq "$got" "version-update:semver-major" "grouped patch plus major uses the highest semver class"
+
+GROUPED_EQUAL=$(cat << 'EOF'
+build(deps): bump the npm_and_yarn group
+
+Bumps the npm_and_yarn group with 1 update in the / directory: [ws](https://github.com/websockets/ws).
+
+
+Updates `ws` from 8.21.0 to 8.21.0
+
+---
+updated-dependencies:
+- dependency-name: ws
+  dependency-version: 8.21.0
+  dependency-type: indirect
+  dependency-group: npm_and_yarn
+...
+EOF
+)
+got=$(printf '%s' "$GROUPED_EQUAL" | dependabot_update_type)
+assert_eq "$got" "" "grouped update with equal versions is not a semver update"
+
+GROUPED_UNPARSABLE=$(cat << 'EOF'
+build(deps): bump the npm_and_yarn group
+
+Bumps the npm_and_yarn group with 1 update in the / directory: [ws](https://github.com/websockets/ws).
+
+
+Updates `ws` to 8.23.4
+
+---
+updated-dependencies:
+- dependency-name: ws
+  dependency-version: 8.23.4
+  dependency-type: indirect
+  dependency-group: npm_and_yarn
+...
+EOF
+)
+got=$(printf '%s' "$GROUPED_UNPARSABLE" | dependabot_update_type)
+assert_eq "$got" "" "grouped update without a previous version is not a semver update"
+
+GROUPED_NO_LINE=$(cat << 'EOF'
+build(deps): bump the npm_and_yarn group
+
+Bumps the npm_and_yarn group with 1 update in the / directory: [ws](https://github.com/websockets/ws).
+
+---
+updated-dependencies:
+- dependency-name: ws
+  dependency-version: 8.23.4
+  dependency-type: indirect
+  dependency-group: npm_and_yarn
+...
+EOF
+)
+got=$(printf '%s' "$GROUPED_NO_LINE" | dependabot_update_type)
+assert_eq "$got" "" "grouped update without an Updates line stays ineligible"
+
 got=$(printf '%s' "not a dependabot commit" | dependabot_update_type)
 assert_eq "$got" "" "commit without metadata"
 
@@ -478,6 +589,13 @@ setup_case
 write_commits 796 "dependabot[bot]" "true" "$(message_with_type version-update:semver-minor)"
 run_main
 assert_contains "$OUT" "merged=1" "minor merges"
+
+# Grouped security updates omit update-type; the Updates line still qualifies.
+setup_case
+write_commits 796 "dependabot[bot]" "true" "$WS_GROUP"
+run_main
+assert_contains "$OUT" "version-update:semver-minor" "grouped #836 update type"
+assert_contains "$OUT" "merged=1" "grouped #836 minor merges"
 
 # Non-semver removes the marker and does not merge.
 setup_case
